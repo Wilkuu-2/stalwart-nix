@@ -272,6 +272,7 @@ in
       default = stalwart_webui_pkgs;
       description = "Stalwart webui built in nix";
     };
+    useMimalloc = mkEnableOption "replacing JMalloc with Mimalloc";
 
     # TODO: Get rid of this and put the functions somewhere nice
     toolbox = mkOption {
@@ -307,7 +308,7 @@ in
         serviceConfig = {
           Type = "oneshot";
           EnvironmentFile = cfg.credentialsFile;
-          Environment = [ "STALWART_URL=${cfg.url}" ];
+          Environment = [ "STALWART_PUBLIC_URL=${cfg.url}" ];
           ExecStart = (
             pkgs.writeShellScript "stalwart-bootstrap" ''
               set -e
@@ -346,16 +347,20 @@ in
               if cfg.startupMode == "bootstrap" then
                 "STALWART_BOOTSTRAP=1"
               else
-                (if cfg.startupMode == "recovery" then "STALWART_RECOVERY=1" else "")
+                (if cfg.startupMode == "recovery" then "STALWART_RECOVERY_MODE=1" else "")
             )
           ];
           EnvironmentFile = (
             if cfg.startupMode == "normal" then cfg.credentialsFile else cfg.recoveryCredentialsFile
           );
           LoadCredential = lib.mapAttrsToList (key: value: "${key}:${value}") cfg.credentials;
-          ExecStart = [
-            "${lib.getExe cfg.package} --config=${configFile}"
-          ];
+          ExecStart =
+            if cfg.useMimalloc then
+              (pkgs.writeShellScript "stalwart-with-mimalloc" "LD_PRELOAD=${pkgs.mimalloc}/lib/libmimalloc.so.3 ${lib.getExe cfg.package} --config=${configFile}")
+            else
+              [
+                "${lib.getExe cfg.package} --config=${configFile}"
+              ];
 
           CacheDirectory = "stalwart";
           StateDirectory = "stalwart";
